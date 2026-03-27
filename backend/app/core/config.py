@@ -5,18 +5,20 @@ from pathlib import Path
 from datetime import timedelta
 from functools import lru_cache
 from urllib.parse import quote_plus
+from typing import Literal
 
 _CURRENT_FILE = Path(__file__).resolve()
 _APP_DIR = _CURRENT_FILE.parent.parent
 _ROOT_DIR = _APP_DIR.parent
 
 _env = os.getenv("ENV_FILE")
-_ENV_FILE = Path(_env) if _env else (_ROOT_DIR / ".env.test")
+_ENV_FILE = Path(_env) if _env else (_ROOT_DIR / ".env.local")
 if not _ENV_FILE.exists():
     raise RuntimeError(f"Env file not found: {_ENV_FILE}")
 
 
 class Settings(BaseSettings):
+    app_env: str = Field("local", alias="APP_ENV")
     log_level: str = Field("DEBUG", alias="LOG_LEVEL")
 
     db_user: str = Field(..., alias="DB_USER")
@@ -38,9 +40,32 @@ class Settings(BaseSettings):
     mutable_cache_expire_seconds: int = Field(3600, alias="MUTABLE_CACHE_EXPIRE")
 
     v2_api_secret: str = Field(..., alias="V2_API_SECRET")
+    cookie_domain: str | None = Field(None, alias="COOKIE_DOMAIN")
+    cookie_samesite: Literal["lax", "strict", "none"] = Field(
+        "lax", alias="COOKIE_SAMESITE"
+    )
+    cookie_secure_override: bool | None = Field(None, alias="COOKIE_SECURE")
+    cors_allow_origins_raw: str = Field(
+        "http://localhost:3000,http://127.0.0.1:3000",
+        alias="CORS_ALLOW_ORIGINS",
+    )
     membership_post_limits: dict[str, int] = Field(
         default_factory=lambda: {"bronze": 1, "silver": 3, "gold": 6, "vip": 15}
     )
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.cookie_secure_override is not None:
+            return self.cookie_secure_override
+        return self.app_env.lower() in {"prod", "production", "staging"}
+
+    @property
+    def cors_allow_origins(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.cors_allow_origins_raw.split(",")
+            if origin.strip()
+        ]
 
     @property
     def db_netloc(self) -> str:
